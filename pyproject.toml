@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sv-polyfill"
+version = "0.1.0"
+description = "Rewrite only the SystemVerilog constructs a target tool rejects"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Jaka Bac" }]
+requires-python = ">=3.10"
+dependencies = ["pyslang>=9"]
+keywords = ["systemverilog", "verilog", "fpga", "quartus", "slang", "eda"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Electronic Design Automation (EDA)",
+    "Topic :: Software Development :: Compilers",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.urls]
+Homepage = "https://github.com/JakaBac/sv_polyfill"
+Issues = "https://github.com/JakaBac/sv_polyfill/issues"
+
+[project.scripts]
+sv-polyfill = "sv_polyfill.cli:main"
+
+[tool.setuptools]
+packages = ["sv_polyfill", "sv_polyfill.rules"]
