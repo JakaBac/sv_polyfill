@@ -4,17 +4,18 @@
 # yosys-slang: per side read_slang, prep -flatten, memory_map, opt_clean;
 # then equiv_make / equiv_simple / equiv_induct / equiv_status -assert.
 GOLD=$(readlink -f $1); GATE=$(readlink -f $2); TOP=$3; D=$4; SEQ=${5:-5}
-# yosys with the slang plugin from PATH, or from $OSS_CAD_SUITE/bin
+# yosys with the slang plugin from PATH, or from $OSS_CAD_SUITE/bin;
+# $SLANG_ARGS: extra read_slang options (e.g. --unroll-limit=100000)
 [ -n "$OSS_CAD_SUITE" ] && export PATH=$OSS_CAD_SUITE/bin:$PATH
 mkdir -p $D && cd $D || exit 1
 cat > eq.ys <<EOT
-read_slang -F $GOLD --top $TOP
+read_slang -F $GOLD --top $TOP $SLANG_ARGS
 prep -flatten -top $TOP
 memory_map
 opt_clean
 rename $TOP gold
 design -stash gold
-read_slang -F $GATE --top $TOP
+read_slang -F $GATE --top $TOP $SLANG_ARGS
 prep -flatten -top $TOP
 memory_map
 opt_clean

@@ -3,7 +3,9 @@ import os, re, sys
 root = os.path.abspath(sys.argv[1]); tb = os.path.join(root, 'src', sys.argv[2])
 mk = open(os.path.join(tb, 'Makefile')).read()
 dut = re.search(r'^DUT\s*=\s*(\S+)', mk, re.M).group(1)
-top = 'test_' + dut
+# top: COCOTB_TOPLEVEL (test_$(DUT) for tbs with an SV wrapper, $(DUT) for the others)
+m = re.search(r'^COCOTB_TOPLEVEL\s*:?=\s*(\S+)', mk, re.M)
+top = (m.group(1) if m else 'test_$(DUT)').replace('$(DUT)', dut)
 def fix(p, base):
     p = p.replace('$(COCOTB_TOPLEVEL)', top).replace('$(DUT)', dut)
     p = p.replace('$(RTL_DIR)', '../../rtl').replace('$(TAXI_SRC_DIR)', '../../lib/taxi/src').replace('$(LIB_DIR)', '../../lib')

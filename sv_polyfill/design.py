@@ -71,10 +71,17 @@ class ModuleDef:
     file: SourceFile
     node: object
     ports: list[PortDef] = field(default_factory=list)
+    params: list[ParamDef] = field(default_factory=list)
 
     @property
     def header(self):
         return self.node.header
+
+    def param(self, name):
+        for p in self.params:
+            if p.name == name:
+                return p
+        return None
 
     def port(self, name):
         for p in self.ports:
@@ -96,6 +103,22 @@ def _param_decls(decl_node, local_default):
         yield ParamDef(d.name.valueText, decl_node.type, dflt, local)
 
 
+def _unit_params(node):
+    """Parameters of a module/interface: the parameter port list, then the
+    body's top-level parameter declarations (local when a parameter port list
+    exists)."""
+    res = []
+    ppl = node.header.parameters
+    if ppl is not None:
+        for d in elems(ppl.declarations):
+            if d.kind in (SyntaxKind.ParameterDeclaration, SyntaxKind.TypeParameterDeclaration):
+                res.extend(_param_decls(d, False))
+    for item in node.members:
+        if item.kind == SyntaxKind.ParameterDeclarationStatement:
+            res.extend(_param_decls(item.parameter, ppl is not None))
+    return res
+
+
 class Design:
     def __init__(self, files: list[SourceFile]):
         self.files = files
@@ -114,17 +137,7 @@ class Design:
     def _add_interface(self, f, node):
         name = node.header.name.valueText
         idef = InterfaceDef(name, f, node)
-        ppl = node.header.parameters
-        if ppl is not None:
-            for d in elems(ppl.declarations):
-                if d.kind in (SyntaxKind.ParameterDeclaration, SyntaxKind.TypeParameterDeclaration):
-                    idef.params.extend(_param_decls(d, False))
-        # body parameters: localparams (or parameters that become local when a
-        # parameter port list exists)
-        for item in node.members:
-            if item.kind == SyntaxKind.ParameterDeclarationStatement:
-                d = item.parameter
-                idef.params.extend(_param_decls(d, ppl is not None))
+        idef.params = _unit_params(node)
         if name in self.interfaces:
             raise PolyfillError(f"interface {name} defined twice")
         self.interfaces[name] = idef
@@ -133,7 +146,9 @@ class Design:
         name = node.header.name.valueText
         if name in self.modules:
             raise PolyfillError(f"module {name} defined twice")
-        self.modules[name] = ModuleDef(name, f, node)
+        md = ModuleDef(name, f, node)
+        md.params = _unit_params(node)
+        self.modules[name] = md
 
     def _collect_ports(self, md):
         ports = md.header.ports

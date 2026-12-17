@@ -281,6 +281,72 @@ def test_port_defaults(tmp_path):
         """)
 
 
+def test_port_defaults_parameter_references(tmp_path):
+    out = run(tmp_path, {"a.sv": """
+        package pk; localparam X = 5; endpackage
+        module c #(parameter CNT = 2, parameter M = CNT*2) (
+            input logic v[CNT] = '{CNT{1'b1}},
+            input logic [7:0] x = M + L + pk::X,
+            output logic y);
+        localparam L = M + 1;
+        assign y = v[0];
+        endmodule
+        module t #(parameter N = 3) (output logic y1, y2, y3, y4);
+        c #(.CNT(N+1)) u1 (.y(y1));
+        c u2 (.y(y2), .x(8'd0));
+        c #(4, 7) u3 (.y(y3));
+        c #(.M(N)) u4 (.y(y4));
+        endmodule
+        """}, ["port-defaults"])["a.sv"]
+    assert out == dd("""
+        package pk; localparam X = 5; endpackage
+        module c #(parameter CNT = 2, parameter M = CNT*2) (
+            input logic v[CNT],
+            input logic [7:0] x,
+            output logic y);
+        localparam L = M + 1;
+        assign y = v[0];
+        endmodule
+        module t #(parameter N = 3) (output logic y1, y2, y3, y4);
+        c #(.CNT(N+1)) u1 (.y(y1), .v('{(N+1){1'b1}}), .x(((N+1)*2) + (((N+1)*2) + 1) + pk::X));
+        c u2 (.y(y2), .x(8'd0), .v('{2{1'b1}}));
+        c #(4, 7) u3 (.y(y3), .v('{4{1'b1}}), .x(7 + (7 + 1) + pk::X));
+        c #(.M(N)) u4 (.y(y4), .v('{2{1'b1}}), .x(N + (N + 1) + pk::X));
+        endmodule
+        """)
+
+
+@pytest.mark.parametrize("decl, msg", [
+    ("parameter logic [3:0] W = 4) (input logic [7:0] x = W", "typed parameter W"),
+    ("parameter W = 4) (input logic [7:0] x = Z", "references Z"),
+    ("parameter W = 4) (input logic [7:0] x = W + q.r", "not supported"),
+])
+def test_port_defaults_unmovable_rejected(tmp_path, decl, msg):
+    with pytest.raises(PolyfillError, match=msg):
+        run(tmp_path, {"a.sv": f"""
+            module c #({decl}, output logic y);
+            endmodule
+            module t (output logic y);
+            c u (.y(y));
+            endmodule
+            """}, ["port-defaults"])
+
+
+# ---- unary-cast ----------------------------------------------------------
+
+def test_unary_cast(tmp_path):
+    out = run(tmp_path, {"a.sv": """
+        module a #(parameter W = 4) (input logic [7:0] a, output logic [31:0] z);
+        assign z = ~W'(a) + -(signed'(a)) + !int'(a) + 3'(a) + ~(W'(a)) + &(W+1)'(a) + -unsigned'(a);
+        endmodule
+        """}, ["unary-cast"])["a.sv"]
+    assert out == dd("""
+        module a #(parameter W = 4) (input logic [7:0] a, output logic [31:0] z);
+        assign z = ~(W'(a)) + -(signed'(a)) + !(int'(a)) + 3'(a) + ~(W'(a)) + &((W+1)'(a)) + -(unsigned'(a));
+        endmodule
+        """)
+
+
 # ---- line numbers are preserved by every rule ---------------------------
 
 def test_line_count_preserved(tmp_path):
@@ -289,6 +355,7 @@ def test_line_count_preserved(tmp_path):
         localparam W = s.DATA_W;
         for (genvar i = 0; i < 2; i++) begin
             if (W != 8) $fatal(0, "bad");
+        if (W > ~4'(i)) begin : q end
         end
         endmodule
         module top;

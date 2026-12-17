@@ -75,7 +75,7 @@ build/polyfill/files.f: $(SV_SOURCES)
 
 | target | rules |
 |---|---|
-| `quartus-std-25.1` | bare-generate, inline-genvar, loop-block-names, elab-tasks, interface-params, port-defaults |
+| `quartus-std-25.1` | bare-generate, inline-genvar, loop-block-names, elab-tasks, interface-params, port-defaults, unary-cast |
 | `none` | - (copy only) |
 
 ## Rules
@@ -87,12 +87,14 @@ build/polyfill/files.f: $(SV_SOURCES)
 | `loop-block-names` | unnamed generate loop block -> `begin : genblk<n>`, the IEEE implicit name, so hierarchical names do not change | 10644 "this block requires a name" |
 | `elab-tasks` | elaboration-time `$fatal`/`$error` -> instance of an undefined module whose name carries the message (`__polyfill_fatal__Error_Interface_DATA_W_parameter_mismatch_instance __polyfill_check_0();`); `$warning`/`$info` dropped (reported) | syntax error; the check still stops the build ("instantiates undefined entity ...") when its generate condition is true |
 | `interface-params` | `s.P` / `s[i].P` (parameter read through an interface port or instance) -> `__s_P`; interface ports get hidden module parameters `__s_P` (same declared type, interface default), local interface instances get `localparam __i_P = <override or default>;`, and each instantiation passes `.__port_P(__actual_P)` | 10742 "constant expression cannot contain a hierarchical identifier" |
-| `port-defaults` | `input logic x = 1'b0` -> `input logic x`, and `.x(1'b0)` added to each instantiation that omits the port | 10231 "value cannot be assigned to input" |
+| `port-defaults` | `input logic x = 1'b0` -> `input logic x`, and `.x(1'b0)` added to each instantiation that omits the port; a default that uses the module's parameters is rewritten per instantiation (`input logic v[CNT] = '{CNT{1'b1}}` with `#(.CNT(N+1))` -> `.v('{(N+1){1'b1}})`; without an override the parameter's default is used) | 10231 "value cannot be assigned to input" |
+| `unary-cast` | cast as the operand of a unary operator -> parenthesized (`~W'(x)` -> `~(W'(x))`, also `-int'(x)`, `!signed'(x)`, ...) | 10170 syntax error at the `'` |
 
 Constructs that a rule cannot rewrite safely stop the tool with an error
 instead of guessing (e.g. ordered parameter assignments to a module that
-needs hidden parameters, a port default that references parameters, a
-connection whose interface cannot be resolved).
+needs hidden parameters, a connection whose interface cannot be resolved, a
+port default that uses a typed parameter or an identifier that is not a
+parameter of the module).
 
 ## Verification
 
@@ -114,7 +116,9 @@ checkout of [taxi](https://github.com/fpganinja/taxi)), `OSS_CAD_SUITE`
 [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build)),
 `QUARTUS_STD` / `QUARTUS_PRO` (the `.../quartus` install directories), and
 `QUARTUS_FAMILY` / `QUARTUS_DEVICE` (the device to compile for; the device
-defaults to `AUTO`).  Results go to `work/`.
+defaults to `AUTO`).  `SLANG_ARGS` passes extra options to yosys-slang's
+`read_slang` in `equiv.sh` (e.g. `--unroll-limit=100000` for large designs
+such as `taxi_eth_mac_25g_us`).  Results go to `work/`.
 
 ## License
 

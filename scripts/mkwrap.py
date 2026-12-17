@@ -40,13 +40,16 @@ comp = ast.Compilation(pyslang.Bag([opts]))
 for t in trees:
     comp.addSyntaxTree(t)
 tops = comp.getRoot().topInstances
-assert len(tops) == 1, [t.name for t in tops]
+if len(tops) > 1:  # e.g. an unused helper module in the source list: take the testbench
+    tops = [t for t in tops if t.name.startswith("test_")]
+assert len(tops) == 1, [t.name for t in comp.getRoot().topInstances]
 top = tops[0]
 insts = [m for m in top.body if m.kind == ast.SymbolKind.Instance and m.isModule]
 assert len(insts) == 1, [i.name for i in insts]
 uut = insts[0]
 
 ports, assigns = [], []
+seen = set()
 
 
 def width_decl(w):
@@ -60,13 +63,21 @@ for pc in uut.portConnections:
         if modport is None:
             raise SystemExit(f"interface port {p.name} without modport")
         if conn.kind == ast.SymbolKind.InstanceArray:
-            elems = [(f"{conn.name}[{i}]", f"{conn.name}_{i}", e) for i, e in enumerate(conn.elements)]
+            # conn is the DUT's port array; its elements are the testbench's instances
+            insts = list(conn.elements)
         else:
-            elems = [(conn.name, conn.name, conn)]
+            insts = [conn]
+        elems = []
+        for inst in insts:
+            ref = inst.hierarchicalPath.split(".", 1)[1]  # path below the testbench top
+            elems.append((ref, ref.replace("[", "_").replace("]", "").replace(".", "_"), inst))
         for ref, pname, inst in elems:
             for mp in modport:
                 if mp.kind != ast.SymbolKind.ModportPort:
                     continue
+                if f"{pname}__{mp.name}" in seen:  # same instance on two ports (e.g. rd and wr modports)
+                    continue
+                seen.add(f"{pname}__{mp.name}")
                 sig = inst.body.find(mp.name)
                 w = sig.type.bitWidth
                 if mp.direction == ast.ArgumentDirection.In:
@@ -87,13 +98,33 @@ for pc in uut.portConnections:
         if e.kind != ast.ExpressionKind.NamedValue:
             continue
         name = e.symbol.name
+        if name in seen:
+            continue
+        seen.add(name)
         w = e.type.bitWidth
+        # unpacked array signal (e.g. logic clk[PORTS]): one packed port, assigned per element
+        t = e.type.canonicalType
+        if t.kind == ast.SymbolKind.FixedSizeUnpackedArrayType:
+            # (possibly multi-dimensional) unpacked array: one packed port, one assign per element
+            def leaves(t, sel):
+                t = t.canonicalType
+                if t.kind != ast.SymbolKind.FixedSizeUnpackedArrayType:
+                    return [(sel, t.bitWidth)]
+                return [x for i in range(t.range.lower, t.range.upper + 1) for x in leaves(t.elementType, f"{sel}[{i}]")]
+            pairs, w = [], 0
+            for sel, ew in leaves(t, ""):
+                pairs.append((f"{name}{sel}", f"p_{name}[{w + ew - 1}:{w}]"))
+                w += ew
+            wd = f" [{w-1}:0]"  # explicit range even for 1 bit: the assigns select from it
+        else:
+            pairs = [(name, f"p_{name}")]
+            wd = width_decl(w)
         if p.direction == ast.ArgumentDirection.In:
-            ports.append(f"input  wire logic{width_decl(w)} p_{name}")
-            assigns.append(f"assign {name} = p_{name};")
+            ports.append(f"input  wire logic{wd} p_{name}")
+            assigns += [f"assign {s} = {q};" for s, q in pairs]
         elif p.direction == ast.ArgumentDirection.Out:
-            ports.append(f"output wire logic{width_decl(w)} p_{name}")
-            assigns.append(f"assign p_{name} = {name};")
+            ports.append(f"output wire logic{wd} p_{name}")
+            assigns += [f"assign {q} = {s};" for s, q in pairs]
         else:
             raise SystemExit(f"unsupported port direction for {p.name}")
 
